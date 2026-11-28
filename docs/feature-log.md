@@ -181,3 +181,21 @@ Validation: 159 fast tests and 45 HA/runtime/template tests; a production-host
 probe reproduced the original HTTP 400, recovered with the new client and read
 all account sections again on a subsequent request without another login.
 No credentials, session tokens or private account content are included here.
+
+### Beta17 live acceptance — 2026-11-28
+
+- Published from `aeabbf9`; all five jobs in
+  [CI run 46130476881](https://github.com/bgirr/home-assistant-winbiap/actions/runs/46130476881) passed.
+- Installed through HACS and restarted Home Assistant. All 25 installed package
+  files matched the release checkout.
+- The live log confirmed recovery from the rejected stored session (HTTP 400).
+  All account sections were freshly retrieved at 09:29:08 UTC, with no stale
+  sections, no refresh error and the failure counter reset to zero. The next
+  regular refresh was scheduled; no manual read was counted as a regular cycle.
+- A separate read-only probe then restored the newly saved session and fetched
+  all account sections without making a login request.
+- All existing dashboard Markdown cards rendered successfully without stale-data
+  warnings; current cover image proxy requests returned valid images.
+- The rollback archive was created as `homeassistant` with mode 0600. A final
+  configuration readability check as that user (excluding `backups/`) checked
+  12,939 files with zero unreadable files. Secret-file permissions were not broadened.
