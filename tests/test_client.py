@@ -305,3 +305,54 @@ def test_login_form_alone_is_not_invalid_credentials(error, expected):
     )
     with pytest.raises(expected):
         asyncio.run(client_for(session).async_login())
+
+
+@pytest.mark.parametrize("status", [400, 401, 403])
+def test_rejected_saved_http_session_is_cleared_then_login_once(status):
+    account_url = BASE + "user/account.aspx"
+    session = session_for(
+        Response(status=status, url=account_url),
+        Response(fixture("login.html")),
+        Response(fixture("account_table.html"), account_url),
+        Response(fixture("account_table.html"), account_url),
+    )
+    client = client_for(session)
+    client._account_url = account_url
+
+    async def run():
+        assert len((await client.async_get_account()).loans) == 2
+        assert len((await client.async_get_account()).loans) == 2
+
+    asyncio.run(run())
+    session.cookie_jar.clear.assert_called_once()
+    assert [c.args[0] for c in session.request.call_args_list] == [
+        "GET",
+        "GET",
+        "POST",
+        "GET",
+    ]
+
+
+def test_fresh_login_http_rejection_is_bounded():
+    session = session_for(Response(status=400), Response(status=400))
+    client = client_for(session)
+    client._account_url = BASE + "user/account.aspx"
+    with pytest.raises(api.WinBiapCannotConnect) as err:
+        asyncio.run(client.async_get_account())
+    assert err.value.http_status == 400
+    session.cookie_jar.clear.assert_called_once()
+    assert session.request.call_count == 2
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_server_failure_does_not_reset_saved_session(status):
+    response = Response(status=status)
+    response.headers["Retry-After"] = "1200"
+    session = session_for(response)
+    client = client_for(session)
+    client._account_url = BASE + "user/account.aspx"
+    with pytest.raises(api.WinBiapCannotConnect) as err:
+        asyncio.run(client.async_get_account())
+    assert err.value.http_status == status and err.value.retry_after == 1200
+    session.cookie_jar.clear.assert_not_called()
+    assert session.request.call_count == 1

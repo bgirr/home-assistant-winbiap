@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from contextlib import suppress
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -19,6 +20,7 @@ from .api import (
     credentials_rejected,
     find_account_url,
     has_login_form,
+    http_failure,
     page_is_login,
 )
 
@@ -54,6 +56,7 @@ class BrowserClient(WinBiapClient):
         super().__init__(None, base_url, card, password)
         self._config_dir = config_dir
         self._session_store = session_store
+        self._restore_session = True
         self._context = None
         self._fingerprint = hashlib.sha256(
             json.dumps([self.base_url, self._library_card, password]).encode()
@@ -80,7 +83,7 @@ class BrowserClient(WinBiapClient):
                 handle_sighup=False,
             )
             saved = None
-            if self._session_store is not None:
+            if self._session_store is not None and self._restore_session:
                 try:
                     candidate = await self._session_store.async_load()
                     if (
@@ -169,10 +172,19 @@ class BrowserClient(WinBiapClient):
                         "state": state,
                     }
                 )
+                self._restore_session = True
             except OSError:
                 # A storage failure must not discard a successful live fetch.
                 pass
         return account
+
+    async def async_reset_session(self):
+        """Do not restore rejected cookies again, even if disk cleanup fails."""
+        self._restore_session = False
+        await self.async_close()
+        if self._session_store is not None:
+            with suppress(OSError):
+                await self._session_store.async_remove()
 
     async def _settled_content(self):
         html = await self._page.content()
@@ -203,7 +215,9 @@ class BrowserClient(WinBiapClient):
         if method == "GET":
             response = await self._page.goto(url, wait_until="domcontentloaded")
             if response is not None and response.status >= 400:
-                raise WinBiapCannotConnect("browser_http_error")
+                raise http_failure(
+                    response.status, response.headers.get("retry-after", "")
+                )
         elif method == "POST":
             # Only the existing own-wishlist pagination parser emits this POST.
             if not url.split("?", 1)[0].endswith("/favorites.aspx"):

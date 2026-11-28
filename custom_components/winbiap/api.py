@@ -51,11 +51,42 @@ class WinBiapCannotConnect(WinBiapError):
     """Raised when the WebOPAC cannot be reached or parsed."""
 
     def __init__(
-        self, message="request_failed", *, category="connection", retry_after=0
+        self,
+        message="request_failed",
+        *,
+        category="connection",
+        retry_after=0,
+        http_status=None,
     ):
         super().__init__(message)
         self.category = category
         self.retry_after = retry_after
+        self.http_status = http_status
+
+
+def http_failure(status: int, retry_after: str = "") -> WinBiapCannotConnect:
+    """Safe HTTP diagnostics shared by both transports, without response bodies."""
+    delay = 0
+    try:
+        delay = max(0, int(retry_after))
+    except ValueError:
+        with suppress(ValueError, TypeError, OverflowError):
+            delay = max(
+                0,
+                (
+                    parsedate_to_datetime(retry_after) - datetime.now(UTC)
+                ).total_seconds(),
+            )
+    return WinBiapCannotConnect(
+        f"http_{status}",
+        category="rate_limited"
+        if status == 429
+        else "server"
+        if status >= 500
+        else "http",
+        retry_after=delay,
+        http_status=status,
+    )
 
 
 class WinBiapInvalidAuth(WinBiapError):
@@ -583,6 +614,11 @@ class WinBiapClient:
                     or method != "GET"
                     or attempt == 2
                     or failure.category == "tls"
+                    or (
+                        failure.http_status is not None
+                        and failure.http_status < 500
+                        and failure.http_status != 429
+                    )
                     or failure.retry_after > 3
                 ):
                     raise failure from None
@@ -609,22 +645,9 @@ class WinBiapClient:
                     ):
                         method, data = "GET", None
                     continue
-                if response.status == 429 or response.status >= 500:
-                    retry_after = 0
-                    value = response.headers.get("Retry-After", "")
-                    try:
-                        retry_after = max(0, int(value))
-                    except ValueError:
-                        with suppress(ValueError, TypeError, OverflowError):
-                            retry_after = max(
-                                0,
-                                (
-                                    parsedate_to_datetime(value) - datetime.now(UTC)
-                                ).total_seconds(),
-                            )
-                    raise WinBiapCannotConnect(
-                        category="rate_limited" if response.status == 429 else "server",
-                        retry_after=retry_after,
+                if response.status >= 400:
+                    raise http_failure(
+                        response.status, response.headers.get("Retry-After", "")
                     )
                 return await self._text(response), str(response.url)
         raise WinBiapUnsupportedPage("redirect_limit")
@@ -726,15 +749,32 @@ class WinBiapClient:
                 self._account_url = None
         raise AssertionError("unreachable")
 
+    async def async_reset_session(self):
+        """Discard this account's rejected session before a bounded fresh login."""
+        self._account_url = None
+        self._session.cookie_jar.clear()
+
     async def _async_get_account_once(self) -> WinBiapAccount:
         """Fetch and parse the current account state."""
         landing_html = None
         if self._account_url is not None:
-            landing_html, landing_url = await self._request("GET", self._account_url)
-            if page_is_login(landing_html, landing_url):
+            try:
+                landing_html, landing_url = await self._request(
+                    "GET", self._account_url
+                )
+            except WinBiapCannotConnect as err:
+                if err.http_status not in {400, 401, 403}:
+                    raise
+                _LOGGER.info(
+                    "WinBIAP stored session rejected (HTTP %s); trying a fresh login",
+                    err.http_status,
+                )
+                await self.async_reset_session()
+                landing_html = None
+            if landing_html is not None and page_is_login(landing_html, landing_url):
                 self._account_url = None
                 landing_html = None
-            elif any(
+            elif landing_html is not None and any(
                 n.attrs.get("id") == "capjs-frame"
                 for n in _tree(landing_html).descendants("iframe")
             ):

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0-beta.17 — Recover rejected stored sessions
+
+- Recover automatically when a reused account session returns HTTP 400, 401 or 403.
+  Clear that account’s cookies and saved browser state before a bounded fresh login.
+- Prevent the same rejected browser state from being restored during recovery,
+  including when removing its private cache file fails. Healthy sessions remain reused.
+- Preserve HTTP status and Retry-After in both transports. Rate limits and server
+  errors retain backoff instead of triggering fresh-login loops.
+- Expose a safe `http_status` diagnostic attribute; keep dated snapshots during outages
+  and clear the error metadata after a successful fetch.
+
 ## 0.1.0-beta.16 — Generic public opening hours
 
 - Discover public opening schedules within the selected WinBIAP library; support

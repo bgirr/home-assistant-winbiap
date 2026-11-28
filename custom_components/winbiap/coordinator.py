@@ -47,6 +47,7 @@ class WinBiapCoordinator(DataUpdateCoordinator[WinBiapAccount]):
         self.failure_count = 0
         self.next_attempt: str | None = None
         self._auth_failed = False
+        self.last_http_status: int | None = None
 
     def freshness(self, section: str = "loans") -> dict:
         """Safe metadata separate from HA's successful cache delivery flag."""
@@ -61,6 +62,7 @@ class WinBiapCoordinator(DataUpdateCoordinator[WinBiapAccount]):
             "consecutive_failures": self.failure_count,
             "data_stale": section in self.stale_sections,
             "refresh_error": self.refresh_error,
+            "http_status": self.last_http_status,
             "stale_sections": sorted(self.stale_sections),
             "snapshot_origin": self.section_origins.get(section, "unknown"),
         }
@@ -98,6 +100,7 @@ class WinBiapCoordinator(DataUpdateCoordinator[WinBiapAccount]):
             WinBiapUnsupportedPage,
             TimeoutError,
         ) as err:
+            self.last_http_status = getattr(err, "http_status", None)
             self.stale_sections = set(SECTIONS)
             self.refresh_error = (
                 "authentication"
@@ -139,6 +142,7 @@ class WinBiapCoordinator(DataUpdateCoordinator[WinBiapAccount]):
 
         updated = datetime.now(UTC).isoformat()
         self.failure_count = 0
+        self.last_http_status = None
         self.update_interval = DEFAULT_SCAN_INTERVAL
         self.next_attempt = (datetime.now(UTC) + self.update_interval).isoformat()
         self.stale_sections = set()

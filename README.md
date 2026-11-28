@@ -5,7 +5,7 @@ by WinBIAP WebOPAC. It exposes current loans and due dates without sending
 library credentials anywhere except the configured library server.
 
 > [!WARNING]
-> `0.1.0-beta.16` adds generic public opening hours while retaining browser sessions.
+> `0.1.0-beta.17` recovers rejected stored sessions automatically, including HTTP 400.
 > Account operation has been live-tested with Stadtbücherei
 > Königsbrunn on Debian/x86-64. Browser operation requires the runtime setup below.
 > Broader account-layout coverage still needs sanitized fixtures before a stable release.
@@ -42,7 +42,7 @@ Until the integration is accepted into the HACS default catalog:
 3. Enter `https://github.com/bgirr/home-assistant-winbiap`.
 4. Select **Integration** and add the repository.
 5. Open **WinBIAP Library** in HACS, enable beta versions in its menu, and
-   download **v0.1.0-beta.16** (or a newer release). Restart Home Assistant.
+   download **v0.1.0-beta.17** (or a newer release). Restart Home Assistant.
    A commit on the `develop` branch does not update an installed HACS version.
 6. Open **Settings > Devices & services > Add integration**.
 7. Select **WinBIAP Library**, search for your library by name, city, or postal

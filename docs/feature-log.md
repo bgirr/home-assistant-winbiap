@@ -162,3 +162,22 @@ Browser support remains subject to the documented platform requirements.
 
 No private account pages, credentials, cookies or media details are included in
 this acceptance record.
+
+## 0.1.0-beta.17 — Rejected stored-session recovery
+
+A restored browser account request could return HTTP 400 while a clean login
+with the same credentials succeeded. The transport closed its browser after each
+failure but restored the same rejected state on the next poll, preventing recovery.
+The shared account client now resets a reused session on HTTP 400/401/403 before
+a bounded fresh login. Browser recovery discards the saved session and will not
+reload it even if cache-file removal fails. Valid sessions remain reused.
+
+HTTP status and Retry-After now survive both transports; server errors and rate
+limits do not discard sessions. Diagnostic freshness includes `http_status`,
+cleared after recovery. Existing snapshots, entity identities, dashboard cards
+and polling intervals are retained.
+
+Validation: 159 fast tests and 45 HA/runtime/template tests; a production-host
+probe reproduced the original HTTP 400, recovered with the new client and read
+all account sections again on a subsequent request without another login.
+No credentials, session tokens or private account content are included here.

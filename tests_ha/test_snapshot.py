@@ -46,6 +46,10 @@ def test_snapshot_roundtrip():
     "error",
     [
         WinBiapCannotConnect("request_failed"),
+        WinBiapCannotConnect("http_400", category="http", http_status=400),
+        WinBiapCannotConnect(
+            "http_429", category="rate_limited", http_status=429, retry_after=7200
+        ),
         WinBiapCannotConnect("account_session_expired", category="session_expired"),
         WinBiapUnsupportedPage("browser_verification_required"),
         WinBiapInvalidAuth(),
@@ -67,6 +71,11 @@ def test_outage_restart_recovery_and_real_empty(tmp_path, error):
             client.async_get_account.side_effect = error
             assert await first._async_update_data() == ACCOUNT
             assert first.freshness()["data_stale"]
+            assert first.freshness()["http_status"] == getattr(
+                error, "http_status", None
+            )
+            if getattr(error, "retry_after", 0):
+                assert first.update_interval.total_seconds() >= error.retry_after
             assert first.freshness()["last_successful_update"] == timestamp
             restored = WinBiapCoordinator(hass, entry, client)
             assert await restored._async_update_data() == ACCOUNT
@@ -92,6 +101,7 @@ def test_outage_restart_recovery_and_real_empty(tmp_path, error):
             assert empty.fees.amount == 0
             assert not restored.freshness()["data_stale"]
             assert restored.refresh_error is None
+            assert restored.freshness()["http_status"] is None
         finally:
             await hass.async_stop(force=True)
 

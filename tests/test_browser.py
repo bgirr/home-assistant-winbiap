@@ -97,3 +97,67 @@ def test_public_page_waits_for_content_without_login_and_bounds_output():
             await client.async_public_page(client.base_url)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 429, 503])
+def test_browser_http_status_and_retry_after_preserved(status):
+    async def run():
+        client = module.BrowserClient("https://example.org/library/", "", "", "/tmp")
+        client._ensure_browser = AsyncMock()
+        client._page = SimpleNamespace(
+            goto=AsyncMock(
+                return_value=SimpleNamespace(
+                    status=status, headers={"retry-after": "1200"}
+                )
+            )
+        )
+        with pytest.raises(module.WinBiapCannotConnect) as err:
+            await client._request("GET", client.base_url + "user/account.aspx")
+        assert err.value.http_status == status
+        assert err.value.retry_after == 1200
+        assert str(err.value) == f"http_{status}"
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("remove_fails", [True, False])
+def test_rejected_browser_session_never_restored_again(monkeypatch, remove_fails):
+    async def run():
+        store = SimpleNamespace(
+            async_load=AsyncMock(),
+            async_remove=AsyncMock(side_effect=OSError if remove_fails else None),
+        )
+        client = module.BrowserClient(
+            "https://example.org/library/",
+            "CARD",
+            "SECRET",
+            "/tmp",
+            session_store=store,
+        )
+        page = SimpleNamespace(set_default_timeout=Mock(), route=AsyncMock())
+        context = SimpleNamespace(new_page=AsyncMock(return_value=page))
+        browser = SimpleNamespace(
+            new_context=AsyncMock(return_value=context), close=AsyncMock()
+        )
+        driver = SimpleNamespace(
+            chromium=SimpleNamespace(launch=AsyncMock(return_value=browser)),
+            stop=AsyncMock(),
+        )
+        monkeypatch.setattr(
+            module,
+            "_load_runtime",
+            lambda _: (
+                lambda: SimpleNamespace(start=AsyncMock(return_value=driver)),
+                "/synthetic/chromium",
+            ),
+        )
+        client._account_url = client.base_url + "user/account.aspx"
+        await client.async_reset_session()
+        await client._ensure_browser()
+        assert client._account_url is None
+        store.async_remove.assert_awaited_once()
+        store.async_load.assert_not_awaited()
+        assert browser.new_context.call_args.kwargs["storage_state"] is None
+        await client.async_close()
+
+    asyncio.run(run())
