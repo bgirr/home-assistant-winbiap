@@ -4,11 +4,11 @@ An unofficial, read-only Home Assistant integration for library accounts hosted
 by WinBIAP WebOPAC. It exposes current loans and due dates without sending
 library credentials anywhere except the configured library server.
 
-> [!WARNING]
-> `0.1.0-beta.17` recovers rejected stored sessions automatically, including HTTP 400.
-> Account operation has been live-tested with Stadtbücherei
-> Königsbrunn on Debian/x86-64. Browser operation requires the runtime setup below.
-> Broader account-layout coverage still needs sanitized fixtures before a stable release.
+**Version 1.0.0** supports German WebOPAC tables and cards with identifiable
+title and due-date fields. Renewal details are excluded from loan counts and
+due dates. Sites requiring browser verification need the [local runtime](docs/browser-fallback-status.md).
+Live account testing covers Königsbrunn on Debian x86-64. Directory inclusion
+does not guarantee compatibility with every library layout.
 
 ## Current functionality
 
@@ -41,8 +41,7 @@ Until the integration is accepted into the HACS default catalog:
 2. Open the menu and choose **Custom repositories**.
 3. Enter `https://github.com/bgirr/home-assistant-winbiap`.
 4. Select **Integration** and add the repository.
-5. Open **WinBIAP Library** in HACS, enable beta versions in its menu, and
-   download **v0.1.0-beta.17** (or a newer release). Restart Home Assistant.
+5. Open **WinBIAP Library** in HACS, download **v1.0.0** (or a newer release). Restart Home Assistant.
    A commit on the `develop` branch does not update an installed HACS version.
 6. Open **Settings > Devices & services > Add integration**.
 7. Select **WinBIAP Library**, search for your library by name, city, or postal
@@ -181,17 +180,20 @@ update behavior, and review guidance.
 The parser tests use synthetic, anonymized fixtures only. See
 [CONTRIBUTING.md](CONTRIBUTING.md) before contributing a new WebOPAC layout.
 
-## Release path
+## Upgrading from a beta
 
-- [x] Repository, HACS metadata, brand assets, Hassfest, and HACS validation
-- [x] Independent async client, parser models, coordinator, config flow,
-  reauthentication, sensors, diagnostics, and unit tests
-- [ ] Verify an anonymized authenticated Königsbrunn account fixture
-- [ ] Test at least two additional independently hosted WinBIAP installations
-- [ ] Publish `v0.1.0` and collect HACS custom-repository feedback
-- [ ] Publish a stable release and submit the repository to `hacs/default`
-- [ ] Consider explicit renewal actions only after the read-only integration is
-  stable; automatic renewal will never be enabled by default
+Update in HACS and restart Home Assistant. No beta opt-in is needed.
+The first successful refresh replaces the entire previous loan list. During
+an outage the old snapshot remains marked stale and may still include a wrong
+deadline. Existing history is preserved. A detail-only entity may remain
+unavailable in the registry. No dashboard migration is required.
+
+## Adding layout coverage
+
+Run both test suites described above before submitting changes. Use synthetic
+fixtures with representative table headers, detail rows and date labels.
+See [contributing](CONTRIBUTING.md). Tables without recognizable title and
+deadline fields are no longer interpreted by guessing from unrelated text.
 
 ## Troubleshooting
 

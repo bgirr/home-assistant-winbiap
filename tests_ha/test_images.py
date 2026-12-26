@@ -144,3 +144,21 @@ def test_unsafe_image_url(url):
 
 def test_public_cover_url():
     assert _safe_cover_url("https://covers.example.org/image.png")
+
+
+def test_html_disguised_as_cover_recovers_next_cycle(tmp_path):
+    async def run():
+        hass = HomeAssistant(str(tmp_path))
+        try:
+            image, _, _, _ = image_for(
+                hass, Response(b"  <html>Unavailable</html>", "image/jpeg"), Response()
+            )
+            assert await image.async_image() is None
+            assert not image.available
+            image._handle_coordinator_update()
+            assert image.available
+            assert await image.async_image() == b"synthetic-image"
+        finally:
+            await hass.async_stop(force=True)
+
+    asyncio.run(run())

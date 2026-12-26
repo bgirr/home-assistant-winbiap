@@ -126,6 +126,7 @@ class WinBiapCoverImage(CoordinatorEntity[WinBiapCoordinator], ImageEntity):
         self._cover_url = self.loan.cover_url if self.loan else None
         self._image_bytes: bytes | None = None
         self._image_lock = asyncio.Lock()
+        self._invalid_image = False
         self._attr_unique_id = f"{entry.unique_id}_cover_{item_id}"
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
         self._attr_image_last_updated = dt_util.utcnow()
@@ -147,8 +148,14 @@ class WinBiapCoverImage(CoordinatorEntity[WinBiapCoordinator], ImageEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and bool(
-            self.loan and self.loan.cover_url and _safe_cover_url(self.loan.cover_url)
+        return (
+            not self._invalid_image
+            and super().available
+            and bool(
+                self.loan
+                and self.loan.cover_url
+                and _safe_cover_url(self.loan.cover_url)
+            )
         )
 
     @property
@@ -166,7 +173,8 @@ class WinBiapCoverImage(CoordinatorEntity[WinBiapCoordinator], ImageEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         new_url = self.loan.cover_url if self.loan else None
-        if new_url != self._cover_url:
+        if self._invalid_image or new_url != self._cover_url:
+            self._invalid_image = False
             self._cover_url = new_url
             self._image_bytes = None
             self._attr_image_last_updated = dt_util.utcnow()
@@ -213,6 +221,12 @@ class WinBiapCoverImage(CoordinatorEntity[WinBiapCoordinator], ImageEntity):
                                 return None
                             # A coordinator update may have changed/removed this loan mid-fetch.
                             if not self.available or self._cover_url != source_url:
+                                return None
+                            # Some providers return a HTML page labelled image/jpeg.
+                            # Hide it until the next refresh so the card uses its fallback.
+                            if content.lstrip().startswith(b"<"):
+                                self._invalid_image = True
+                                self.async_write_ha_state()
                                 return None
                             self._attr_content_type = content_type
                             self._image_bytes = bytes(content)

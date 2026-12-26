@@ -189,3 +189,50 @@ def test_opening_hours_dashboard_unknown_days_stale_and_manual():
     assert "Manuell gepflegter Wochenplan" in out
     hours.state = "unavailable"
     assert "Öffnungszeiten nicht verfügbar" in render(cards[4], [hours])
+
+
+def test_renewal_notice_does_not_change_dashboard_or_deadline():
+    from datetime import UTC, date
+
+    from custom_components.winbiap.api import parse_loans
+    from custom_components.winbiap.opening_hours import OpeningHours
+    from custom_components.winbiap.return_planning import calculate_return_plan
+
+    now = datetime(2026, 12, 26, 18, tzinfo=UTC)
+    html = ""
+    for count, label, due in [(1, "nicht ", "09.01.2027"), (8, "", "11.01.2027")]:
+        html += f"<h3>Diese Medien können Sie {label}verlängern</h3><table><thead><tr><th>Titel</th><th>Leihfrist</th></tr></thead><tbody>"
+        for i in range(count):
+            html += f'<tr class="toggleDetails"><td>Test {count}-{i}</td><td>{due}</td></tr>'
+            html += '<tr class="rowDetails"><td colspan="2"><table><tr><td><strong>Noch mögliche Verlängerungen:</strong> 27.12.2026</td></tr></table></td></tr>'
+        html += "</tbody></table>"
+    loans = parse_loans(html, "https://example.org/demo/")
+    assert len(loans) == 9
+    assert [loan.renewable for loan in loans] == [False] + [True] * 8
+    hours = OpeningHours(((),) * 5 + ((("10:00", "13:00"),), ()), (), now)
+    plan = calculate_return_plan(loans, hours, now)
+    assert plan.due_date == date(2027, 1, 9) and plan.deadline.hour == 13
+    rows = [
+        dict(
+            id=loan.item_id,
+            title=loan.title,
+            due_date=loan.due_date.isoformat(),
+            author=None,
+            renewable=loan.renewable,
+        )
+        for loan in loans
+    ]
+    state = S(entity_id="sensor.test", state="9", attributes=S(loans=rows))
+    text = (
+        Environment()
+        .from_string(cards[0]["content"])
+        .render(
+            integration_entities=lambda _: [],
+            expand=lambda _: [state],
+            now=lambda: now,
+            as_datetime=lambda v, default=None: datetime.fromisoformat(v),
+        )
+    )
+    assert "Nächste Fälligkeit: 09.01.2027" in text
+    assert "<strong>0</strong><span>In 7 Tagen fällig" in text
+    assert "Morgen fällig" not in text

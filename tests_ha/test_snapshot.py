@@ -274,3 +274,29 @@ def test_private_browser_session_store_and_entry_removal(tmp_path):
             await hass.async_stop()
 
     asyncio.run(run())
+
+
+def test_upgrade_replaces_old_loan_list_on_first_success(tmp_path):
+    async def run():
+        hass = HomeAssistant(str(tmp_path))
+        entry = SimpleNamespace(entry_id="upgrade", async_on_unload=Mock())
+        old = replace(
+            ACCOUNT,
+            loans=(*ACCOUNT.loans, WinBiapLoan("detail", "Notice", date(2029, 12, 27))),
+        )
+        client = SimpleNamespace(
+            async_get_account=AsyncMock(side_effect=[old, TimeoutError(), ACCOUNT])
+        )
+        try:
+            await WinBiapCoordinator(hass, entry, client)._async_update_data()
+            upgraded = WinBiapCoordinator(hass, entry, client)
+            assert await upgraded._async_update_data() == old
+            assert upgraded.freshness()["data_stale"]
+            assert await upgraded._async_update_data() == ACCOUNT
+            assert not upgraded.freshness()["data_stale"]
+            saved = await upgraded._store.async_load()
+            assert decode_account(saved["account"]) == ACCOUNT
+        finally:
+            await hass.async_stop(force=True)
+
+    asyncio.run(run())

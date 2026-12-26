@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.0.0 — Accurate loan counts and due dates
+
+A renewal notice with a date could appear as an extra loan and trigger a false
+return reminder. The parser now reads title and due date from the same record,
+isolates nested tables and uses detail rows only for supporting information
+such as covers. Tables without recognizable fields no longer use guessed dates.
+HTML responses labelled as cover images are discarded and retried on refresh.
+
+Update through HACS and restart Home Assistant. The first successful account
+refresh replaces the old loan list. History and dashboard configuration stay
+intact. During an outage, previously cached data can still show the old error.
+Browser-protected libraries still require the local Chromium runtime. Account
+compatibility was verified live for Königsbrunn, with synthetic fixtures for
+other supported layouts.
+
+Automated tests cover nested renewal notices, missing deadlines, split renewal
+groups, dashboard counters, return planning, cached upgrades and cover recovery.
+
 ## 0.1.0-beta.17 — Recover rejected stored sessions
 
 - Recover automatically when a reused account session returns HTTP 400, 401 or 403.

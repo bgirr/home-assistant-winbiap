@@ -380,28 +380,12 @@ def _cover_url(node: _Node, base_url: str) -> str | None:
 def _loan_from_mapping(
     mapping: dict[str, str], node: _Node, base_url: str
 ) -> WinBiapLoan | None:
-    due_date = _parse_date(mapping.get("due_date", "") or node.text)
+    # Dates in renewal notices, membership details and unrelated columns
+    # are not loan deadlines. Require both fields on the same record.
+    due_date = _parse_date(mapping.get("due_date", ""))
     if due_date is None:
         return None
     title = _normalize(mapping.get("title", ""))
-    if not title:
-        candidates = [
-            item.text
-            for item in node.descendants()
-            if item.tag in {"a", "strong", "h3", "h4"}
-            and item.text
-            and _parse_date(item.text) is None
-        ]
-        if not candidates:
-            candidates = [
-                item.text
-                for item in node.descendants("td")
-                if item.text
-                and _parse_date(item.text) is None
-                and not _RENEWABLE_RE.search(item.text)
-                and not item.text.isdecimal()
-            ]
-        title = max(candidates, key=len, default="")
     if not title:
         return None
 
@@ -470,11 +454,27 @@ def parse_loans(html: str, base_url: str) -> tuple[WinBiapLoan, ...]:
                 )
         return loan
 
+    def inside_details(node: _Node) -> bool:
+        while node is not None:
+            if "rowdetails" in node.attrs.get("class", "").lower().split():
+                return True
+            node = parents.get(id(node))
+        return False
+
     for table in root.descendants("table"):
-        rows = table.descendants("tr")
+        if inside_details(table):
+            continue
+        rows = [
+            row
+            for section in table.children
+            for row in (
+                section.children if section.tag in {"thead", "tbody"} else [section]
+            )
+            if row.tag == "tr" and not inside_details(row)
+        ]
         header_map: dict[int, str] = {}
         for row in rows:
-            headers = row.descendants("th")
+            headers = [child for child in row.children if child.tag == "th"]
             if headers:
                 header_map = {
                     index: key
@@ -496,12 +496,18 @@ def parse_loans(html: str, base_url: str) -> tuple[WinBiapLoan, ...]:
     if not loans:
         for node in root.descendants():
             classes = node.attrs.get("class", "").casefold()
-            if not classes or not any(
-                word in classes for word in ("loan", "borrow", "medium", "ausleih")
+            if (
+                inside_details(node)
+                or not classes
+                or not any(
+                    word in classes for word in ("loan", "borrow", "medium", "ausleih")
+                )
             ):
                 continue
             mapping: dict[str, str] = {}
             for child in node.descendants():
+                if inside_details(child):
+                    continue
                 child_classes = child.attrs.get("class", "")
                 if key := _header_key(child_classes):
                     mapping[key] = child.text

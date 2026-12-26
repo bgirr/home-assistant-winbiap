@@ -199,3 +199,21 @@ No credentials, session tokens or private account content are included here.
 - The rollback archive was created as `homeassistant` with mode 0600. A final
   configuration readability check as that user (excluding `backups/`) checked
   12,939 files with zero unreadable files. Secret-file permissions were not broadened.
+
+## 1.0.0 — Accurate loan counts and due dates
+
+A renewal notice with a date could appear as an extra loan and trigger a false
+return reminder. The parser now reads title and due date from the same record,
+isolates nested tables and uses detail rows only for supporting information
+such as covers. Tables without recognizable fields no longer use guessed dates.
+HTML responses labelled as cover images are discarded and retried on refresh.
+
+Update through HACS and restart Home Assistant. The first successful account
+refresh replaces the old loan list. History and dashboard configuration stay
+intact. During an outage, previously cached data can still show the old error.
+Browser-protected libraries still require the local Chromium runtime. Account
+compatibility was verified live for Königsbrunn, with synthetic fixtures for
+other supported layouts.
+
+Automated tests cover nested renewal notices, missing deadlines, split renewal
+groups, dashboard counters, return planning, cached upgrades and cover recovery.

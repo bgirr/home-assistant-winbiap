@@ -150,3 +150,22 @@ def test_renewal_group_headers_do_not_leak_between_sections():
         True,
         None,
     ]
+
+
+def test_nested_renewal_details_do_not_create_loans():
+    html = fixture("account_lazy_covers.html").replace(
+        "<td>Beispieldaten</td>",
+        "<td><strong>Noch mögliche Verlängerungen:</strong></td><td>27.12.2029</td>"
+        "</tr><tr><th>Titel</th><th>Leihfrist</th></tr>"
+        "<tr><td>Detail</td><td>26.12.2029</td>",
+    )
+    loans = parse_loans(html, "https://example.org/demo/")
+    assert [loan.title for loan in loans] == ["Erstes Testbuch", "Zweites Testbuch"]
+    assert loans[0].cover_url == "https://covers.example.org/one.jpg"
+
+
+def test_unrelated_dates_are_not_deadlines():
+    html = """<table><tr><td><strong>Notice</strong></td><td>01.01.2030</td></tr></table>
+    <table><tr><th>Titel</th><th>Leihfrist</th><th>Ausleihe</th></tr>
+    <tr><td>Missing date</td><td></td><td>02.01.2030</td></tr></table>"""
+    assert not parse_loans(html, "https://example.org/demo/")
